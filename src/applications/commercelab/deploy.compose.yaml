@@ -24,7 +24,7 @@ services:
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/commercelab
       SPRING_DATASOURCE_USERNAME: commercelab
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD}
-      JAVA_TOOL_OPTIONS: "-Xmx256m -javaagent:/opt/otel-lab/agents/opentelemetry-javaagent.jar"
+      JAVA_TOOL_OPTIONS: "-Xmx256m -javaagent:/opt/opentelemetry-cicd-lab/src/agents/opentelemetry-javaagent.jar"
       OTEL_SERVICE_NAME: commercelab-api
       OTEL_RESOURCE_ATTRIBUTES: deployment.environment.name=lab,service.version=${VERSION}
       OTEL_TRACES_EXPORTER: otlp
@@ -34,7 +34,7 @@ services:
       OTEL_EXPORTER_OTLP_PROTOCOL: grpc
       OTEL_METRIC_EXPORT_INTERVAL: "15000"
     volumes:
-      - /opt/otel-lab/agents:/opt/otel-lab/agents:ro
+      - /opt/opentelemetry-cicd-lab/src/agents:/opt/opentelemetry-cicd-lab/src/agents:ro
     ports:
       - "127.0.0.1:8082:8082"
     networks:

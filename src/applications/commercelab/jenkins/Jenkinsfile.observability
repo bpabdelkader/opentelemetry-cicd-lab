@@ -9,7 +9,7 @@ pipeline {
     }
 
     environment {
-        OBSERVABILITY_DIR = '/opt/otel-lab/observability'
+        OBSERVABILITY_DIR = '/opt/opentelemetry-cicd-lab/src/observability'
     }
 
     stages {
