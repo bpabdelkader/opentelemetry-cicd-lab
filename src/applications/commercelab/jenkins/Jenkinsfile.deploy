@@ -1,0 +1,172 @@
+pipeline {
+    agent {
+        label 'ubuntu-deploy'
+    }
+
+    options {
+        timestamps()
+        disableConcurrentBuilds()
+    }
+
+    parameters {
+        string(
+            name: 'VERSION',
+            defaultValue: '1.0.0',
+            description: 'Version to deploy'
+        )
+    }
+
+    environment {
+        APP_NAME = 'commercelab'
+        APP_DIR = '/opt/opentelemetry-cicd-lab/src/applications/commercelab'
+        ARTIFACT_DIR = '/opt/opentelemetry-cicd-lab/repository/artifacts/commercelab'
+        DEPLOYMENT_DIR = '/opt/opentelemetry-cicd-lab/repository/deployments/commercelab'
+        COMPOSE_FILE = '/opt/opentelemetry-cicd-lab/src/applications/commercelab/deploy.compose.yaml'
+        ENV_FILE = '/opt/opentelemetry-cicd-lab/.env'
+        HEALTH_URL = 'http://127.0.0.1:8082/actuator/health'
+    }
+
+    stages {
+        stage('Validate parameters') {
+            steps {
+                script {
+                    if (!(params.VERSION ==~ /^[0-9A-Za-z][0-9A-Za-z._-]*$/)) {
+                        error("Invalid VERSION: ${params.VERSION}")
+                    }
+                }
+            }
+        }
+
+        stage('Prepare Docker context') {
+            steps {
+                sh '''
+                    set -euo pipefail
+
+                    JAR_FILE="${APP_NAME}-${VERSION}.jar"
+                    JAR_PATH="${ARTIFACT_DIR}/${VERSION}/${JAR_FILE}"
+                    BUILD_DIR="${DEPLOYMENT_DIR}/${VERSION}/docker-build"
+
+                    test -f "$JAR_PATH"
+                    test -f "$APP_DIR/Dockerfile"
+                    test -f "$COMPOSE_FILE"
+                    test -f "$ENV_FILE"
+
+                    mkdir -p "$BUILD_DIR"
+
+                    cp "$APP_DIR/Dockerfile" "$BUILD_DIR/Dockerfile"
+                    cp "$JAR_PATH" "$BUILD_DIR/app.jar"
+
+                    echo "Docker build context prepared."
+                '''
+            }
+        }
+
+        stage('Build Docker image') {
+            steps {
+                sh '''
+                    set -euo pipefail
+
+                    BUILD_DIR="${DEPLOYMENT_DIR}/${VERSION}/docker-build"
+
+                    docker build -t "${APP_NAME}:${VERSION}" "$BUILD_DIR"
+                '''
+            }
+        }
+
+        stage('Deploy') {
+            steps {
+                sh '''
+                    set -euo pipefail
+
+                    CURRENT_VERSION_FILE="${DEPLOYMENT_DIR}/current-version"
+                    mkdir -p "$DEPLOYMENT_DIR"
+
+                    PREVIOUS_VERSION=""
+
+                    if [[ -s "$CURRENT_VERSION_FILE" ]]; then
+                        PREVIOUS_VERSION="$(cat "$CURRENT_VERSION_FILE")"
+                    fi
+
+                    export VERSION
+
+                    docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" up -d --no-build
+
+                    echo "Waiting for application health..."
+
+                    HEALTH_OK=false
+
+                    for i in $(seq 1 30); do
+                        if curl -fsS "$HEALTH_URL" >/dev/null 2>&1; then
+                            HEALTH_OK=true
+                            break
+                        fi
+
+                        echo "Health check ${i}/30"
+                        sleep 5
+                    done
+
+                    if [[ "$HEALTH_OK" != "true" ]]; then
+                        echo "ERROR: Application health check failed."
+
+                        docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" logs --tail=80 api || true
+
+                        if [[ -n "$PREVIOUS_VERSION" ]] &&
+                           docker image inspect "${APP_NAME}:${PREVIOUS_VERSION}" >/dev/null 2>&1; then
+
+                            echo "Rolling back to ${PREVIOUS_VERSION}..."
+
+                            export VERSION="$PREVIOUS_VERSION"
+
+                            docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" up -d --no-build
+                        else
+                            echo "No previous image available for rollback."
+                        fi
+
+                        exit 1
+                    fi
+
+                    printf '%s\\n' "$VERSION" > "${CURRENT_VERSION_FILE}.tmp"
+                    mv -f "${CURRENT_VERSION_FILE}.tmp" "$CURRENT_VERSION_FILE"
+
+                    DEPLOYED_DIR="${DEPLOYMENT_DIR}/${VERSION}"
+                    mkdir -p "$DEPLOYED_DIR"
+
+                    CONTAINER_ID="$(docker compose --env-file "$ENV_FILE" -f "$COMPOSE_FILE" ps -q api)"
+                    IMAGE_ID="$(docker inspect "$CONTAINER_ID" --format '{{.Image}}')"
+
+                    {
+                        echo "Application=${APP_NAME}"
+                        echo "Version=${VERSION}"
+                        echo "PreviousVersion=${PREVIOUS_VERSION:-NONE}"
+                        echo "Status=SUCCESS"
+                        echo "Date=$(date --iso-8601=seconds)"
+                        echo "Container=${CONTAINER_ID}"
+                        echo "Image=${APP_NAME}:${VERSION}"
+                        echo "ImageID=${IMAGE_ID}"
+                    } > "${DEPLOYED_DIR}/deployment-info.txt"
+
+                    echo "Deployment successful: ${APP_NAME}:${VERSION}"
+                '''
+            }
+        }
+    }
+
+    post {
+        always {
+            sh '''
+                set +e
+                BUILD_DIR="${DEPLOYMENT_DIR}/${VERSION}/docker-build"
+                rm -rf "$BUILD_DIR"
+                echo "Temporary Docker build files cleaned."
+            '''
+        }
+
+        success {
+            echo "CommerceLab ${params.VERSION}: deployment SUCCESS."
+        }
+
+        failure {
+            echo "CommerceLab ${params.VERSION}: deployment FAILURE."
+        }
+    }
+}

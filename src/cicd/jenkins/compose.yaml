@@ -1,0 +1,29 @@
+services:
+  jenkins:
+    build:
+      context: .
+      dockerfile: Dockerfile
+
+    image: opentelemetry-cicd-lab-jenkins:latest
+    container_name: opentelemetry-cicd-lab-jenkins
+
+    restart: unless-stopped
+
+    ports:
+      - "127.0.0.1:8085:8080"
+
+    volumes:
+      - jenkins-data:/var/jenkins_home
+
+      - ./init.groovy.d:/var/jenkins_home/init.groovy.d:ro
+
+      - /opt/opentelemetry-cicd-lab/src/applications/commercelab/jenkins:/opt/opentelemetry-cicd-lab/src/applications/commercelab/jenkins:ro
+
+    environment:
+      JAVA_OPTS: "-Xms256m -Xmx768m -Djenkins.install.runSetupWizard=false"
+
+    mem_limit: 1536m
+
+volumes:
+  jenkins-data:
+    name: opentelemetry-cicd-lab-jenkins-data

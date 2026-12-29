@@ -1,0 +1,18 @@
+# Fragment for an OpenTelemetry Collector Contrib distribution.
+# Merge this receiver into the existing metrics pipeline; keep its current
+# OTLP receiver, processors, and exporter to the Elastic Agent Gateway.
+receivers:
+  hostmetrics:
+    collection_interval: 15s
+    root_path: /hostfs
+    scrapers:
+      cpu: {}
+      memory: {}
+      disk: {}
+      filesystem: {}
+      load: {}
+      network: {}
+
+# Add `hostmetrics` to the receivers list of the existing metrics pipeline.
+# In Docker Compose, mount the host filesystem read-only at /hostfs:
+#   - /:/hostfs:ro

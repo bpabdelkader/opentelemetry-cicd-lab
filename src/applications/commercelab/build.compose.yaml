@@ -1,0 +1,22 @@
+# Build
+# Runs the Java build.
+# Java code -> Maven -> JAR
+# - Image: maven:3.9-eclipse-temurin-17
+# - Compiles the code with Java 17.
+# - Produces target/commerce-app-1.0.0.jar.
+# - Keeps Maven dependencies in maven-cache.
+
+services:
+  maven:
+    image: maven:3.9-eclipse-temurin-17
+    container_name: commerce-maven
+    working_dir: /workspace
+
+    volumes:
+      - ./:/workspace
+      - maven-cache:/root/.m2
+
+    command: mvn -B clean package
+
+volumes:
+  maven-cache:

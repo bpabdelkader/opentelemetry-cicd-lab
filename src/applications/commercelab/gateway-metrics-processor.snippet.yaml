@@ -1,0 +1,8 @@
+# Add the business metric name to the existing cumulativetodelta list
+# in /opt/otel-lab/elastic-agent/gateway.yaml:
+include:
+  match_type: strict
+  metrics:
+    - jvm.gc.duration
+    - http.server.request.duration
+    - commerce.order.amount

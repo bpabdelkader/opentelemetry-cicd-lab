@@ -1,0 +1,19 @@
+# Maven
+target/
+
+# Application logs
+*.log
+*.pid
+
+# IDE
+.idea/
+.vscode/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Environment files
+.env
+.env.*
+!.env.example

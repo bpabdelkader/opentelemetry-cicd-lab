@@ -1,0 +1,244 @@
+pipeline {
+    agent {
+        label 'ubuntu-deploy'
+    }
+
+    options {
+        timestamps()
+        disableConcurrentBuilds()
+    }
+
+    parameters {
+        string(
+            name: 'DURATION_SECONDS',
+            defaultValue: '3600',
+            description: 'Activity generation duration in seconds (minimum: 3600)'
+        )
+
+        string(
+            name: 'INTERVAL_SECONDS',
+            defaultValue: '15',
+            description: 'Interval between activity sequences in seconds'
+        )
+
+        string(
+            name: 'BASE_URL',
+            defaultValue: 'http://localhost:8082',
+            description: 'CommerceLab API base URL'
+        )
+    }
+
+    stages {
+
+        stage('Validate parameters') {
+            steps {
+		 sh '''#!/bin/bash
+                    set -euo pipefail
+                    if ! [[ "$DURATION_SECONDS" =~ ^[0-9]+$ ]] ||
+                       (( DURATION_SECONDS < 3600 )); then
+                        echo "ERROR: DURATION_SECONDS must be at least 3600."
+                        exit 1
+                    fi
+
+                    if ! [[ "$INTERVAL_SECONDS" =~ ^[0-9]+$ ]] ||
+                       (( INTERVAL_SECONDS < 1 )); then
+                        echo "ERROR: INTERVAL_SECONDS must be at least 1."
+                        exit 1
+                    fi
+
+                    if [[ ! "$BASE_URL" =~ ^https?:// ]]; then
+                        echo "ERROR: BASE_URL must start with http:// or https://."
+                        exit 1
+                    fi
+
+                    echo "Duration: ${DURATION_SECONDS} seconds"
+                    echo "Interval: ${INTERVAL_SECONDS} seconds"
+                    echo "Target API: ${BASE_URL}"
+                '''
+            }
+        }
+
+        stage('Check API availability') {
+            steps {
+		sh '''#!/bin/bash
+                    set -euo pipefail
+
+                    echo "Checking CommerceLab API..."
+
+                    if ! curl -fsS \
+                        --max-time 10 \
+                        -o /dev/null \
+                        "${BASE_URL}/actuator/health"; then
+
+                        echo "ERROR: CommerceLab API is not available."
+                        exit 1
+                    fi
+
+                    echo "CommerceLab API is available."
+                '''
+            }
+        }
+
+        stage('Generate HTTP activity') {
+            steps {
+                sh '''#!/bin/bash
+                    set -euo pipefail
+                    LOG_FILE="commerce-activity.log"
+                    : > "$LOG_FILE"
+
+                    # ------------------------------------------------
+                    # HTTP request function
+                    # ------------------------------------------------
+
+                    http_call() {
+                        local method="$1"
+                        local path="$2"
+                        local data="${3:-}"
+                        local response_file
+                        local status
+
+                        response_file=$(mktemp)
+
+                        if [[ -n "$data" ]]; then
+                            status=$(curl -sS \
+                                --max-time 30 \
+                                -o "$response_file" \
+                                -w '%{http_code}' \
+                                -X "$method" \
+                                -H "Content-Type: application/json" \
+                                -d "$data" \
+                                "${BASE_URL}${path}") || status="000"
+                        else
+                            status=$(curl -sS \
+                                --max-time 30 \
+                                -o "$response_file" \
+                                -w '%{http_code}' \
+                                -X "$method" \
+                                -H "Content-Type: application/json" \
+                                "${BASE_URL}${path}") || status="000"
+                        fi
+
+                        HTTP_BODY=$(cat "$response_file")
+                        HTTP_STATUS="$status"
+
+                        rm -f "$response_file"
+
+                        # Log only timestamp, status, method and path.
+                        printf '%s %s %s %s\\n' \
+                            "$(date '+%Y-%m-%dT%H:%M:%S%z')" \
+                            "$status" \
+                            "$method" \
+                            "$path" >> "$LOG_FILE"
+                    }
+
+                    # ------------------------------------------------
+                    # Extract order ID using grep and sed
+                    # ------------------------------------------------
+
+                    extract_order_id() {
+                        printf '%s' "$HTTP_BODY" |
+                            grep -oE '"id"[[:space:]]*:[[:space:]]*("[^"]+"|[0-9]+)' |
+                            head -n 1 |
+                            sed -E 's/.*:[[:space:]]*"?([^"]+)"?$/\\1/'
+                    }
+
+                    # ------------------------------------------------
+                    # Activity generation loop
+                    # ------------------------------------------------
+
+                    echo "Starting HTTP activity generation..."
+
+                    START_TIME=$(date +%s)
+                    CYCLE_ID=0
+
+                    while true; do
+
+                        CURRENT_TIME=$(date +%s)
+                        ELAPSED=$((CURRENT_TIME - START_TIME))
+
+                        if (( ELAPSED >= DURATION_SECONDS )); then
+                            break
+                        fi
+
+                        CYCLE_ID=$((CYCLE_ID + 1))
+
+                        echo "Starting activity cycle ${CYCLE_ID}..."
+
+                        # Create one new order per cycle
+                        ORDER_PAYLOAD="{\\"sku\\":\\"coffee-beans\\",\\"quantity\\":1,\\"customerEmail\\":\\"activity-${CYCLE_ID}@example.test\\"}"
+
+                        http_call POST "/api/orders" "$ORDER_PAYLOAD"
+
+                        if [[ "$HTTP_STATUS" =~ ^2[0-9][0-9]$ ]]; then
+
+                            ORDER_ID=$(extract_order_id)
+
+                            if [[ -n "$ORDER_ID" ]]; then
+
+                                # Payment
+                                http_call POST \
+                                    "/api/orders/${ORDER_ID}/pay?delayMs=250"
+
+                                # Shipping
+                                http_call POST \
+                                    "/api/orders/${ORDER_ID}/ship?delayMs=125"
+
+                                # Simulated payment failure
+                                http_call POST \
+                                    "/api/orders/${ORDER_ID}/pay?simulateFailure=true&delayMs=350"
+
+                            else
+                                echo "WARNING: Unable to extract order ID."
+                            fi
+
+                        else
+                            echo "WARNING: Order creation failed. HTTP ${HTTP_STATUS}"
+                        fi
+
+                        # Product catalog
+                        http_call GET "/api/products"
+
+                        # Coffee inventory
+                        http_call GET "/api/inventory/coffee-beans"
+
+                        # Orders
+                        http_call GET "/api/orders"
+
+                        # Unknown product (expected HTTP 404)
+                        http_call GET "/api/products/unknown-product"
+
+                        # Stock conflict (expected HTTP 409)
+                        STOCK_PAYLOAD='{"sku":"keyboard-mech","quantity":20,"customerEmail":"stock-check@example.test"}'
+
+                        http_call POST "/api/orders" "$STOCK_PAYLOAD"
+
+                        sleep "$INTERVAL_SECONDS"
+                    done
+
+                    echo "HTTP activity generation completed."
+                    echo "Total cycles: ${CYCLE_ID}"
+                    echo "Activity log: ${LOG_FILE}"
+                '''
+            }
+        }
+    }
+
+    post {
+        always {
+            echo 'Archiving activity log...'
+
+            archiveArtifacts(
+                artifacts: 'commerce-activity.log',
+                allowEmptyArchive: true
+            )
+        }
+
+        success {
+            echo 'CommerceLab activity pipeline completed successfully.'
+        }
+
+        failure {
+            echo 'CommerceLab activity pipeline failed.'
+        }
+    }
+}

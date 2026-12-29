@@ -1,0 +1,22 @@
+# Secrets
+/.env
+
+# Ignore generated repository content
+/repository/artifacts/*
+/repository/deployments/*
+
+# Keep directory placeholders
+!/repository/artifacts/.gitkeep
+!/repository/deployments/.gitkeep
+!/repository/deployments/commercelab/
+!/repository/deployments/commercelab/current-version
+
+# Keep repository documentation tracked
+!/repository/README.md
+
+# Données runtime
+/runtime/**
+
+# Java / Maven
+**/target/
+*.log

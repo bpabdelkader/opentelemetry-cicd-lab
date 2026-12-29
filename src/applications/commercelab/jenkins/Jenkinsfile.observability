@@ -1,0 +1,179 @@
+pipeline {
+    agent {
+        label 'ubuntu-deploy'
+    }
+
+    options {
+        timestamps()
+        disableConcurrentBuilds()
+    }
+
+    environment {
+        OBSERVABILITY_DIR = '/opt/otel-lab/observability'
+    }
+
+    stages {
+
+        stage('Validate configuration') {
+            steps {
+                sh '''#!/bin/bash
+                    set -euo pipefail
+
+                    cd "$OBSERVABILITY_DIR"
+
+                    echo "Checking observability configuration files..."
+
+                    test -f compose.yaml
+                    test -f collector/config.yaml
+                    test -f elastic-agent/gateway.yaml
+
+                    docker compose config --quiet
+
+                    echo "Configuration files validated."
+                '''
+            }
+        }
+
+        stage('Prepare Docker network') {
+            steps {
+                sh '''#!/bin/bash
+                    set -euo pipefail
+
+                    if ! docker network inspect observability >/dev/null 2>&1; then
+                        echo "Creating observability Docker network..."
+                        docker network create observability
+                    else
+                        echo "Observability Docker network already exists."
+                    fi
+                '''
+            }
+        }
+
+        stage('Pull Docker images') {
+            steps {
+                sh '''#!/bin/bash
+                    set -euo pipefail
+
+                    cd "$OBSERVABILITY_DIR"
+
+                    echo "Pulling observability Docker images..."
+
+                    docker compose pull
+
+                    echo "Docker images pulled successfully."
+                '''
+            }
+        }
+
+        stage('Deploy observability stack') {
+            steps {
+                sh '''#!/bin/bash
+                    set -euo pipefail
+
+                    cd "$OBSERVABILITY_DIR"
+
+                    echo "Deploying observability stack..."
+
+                    docker compose up -d --remove-orphans
+
+                    # Recreate collectors to reload their configurations.
+                    docker compose up -d --force-recreate \
+                        otel-collector elastic-agent-gateway
+
+                    echo "Observability stack deployed."
+                '''
+            }
+        }
+
+        stage('Verify deployment') {
+            steps {
+                sh '''#!/bin/bash
+                    set -euo pipefail
+
+                    cd "$OBSERVABILITY_DIR"
+
+                    wait_for_http() {
+                        local url="$1"
+                        local service="$2"
+
+                        echo "Waiting for $service..."
+
+                        for attempt in $(seq 1 60); do
+                            if curl -fsS --max-time 5 "$url" >/dev/null 2>&1; then
+                                echo "$service is available."
+                                return 0
+                            fi
+
+                            sleep 5
+                        done
+
+                        echo "$service did not become available."
+                        return 1
+                    }
+
+                    wait_for_running() {
+                        local service="$1"
+                        local container_id
+
+                        echo "Checking container: $service"
+
+                        for attempt in $(seq 1 30); do
+                            container_id=$(docker compose ps -q "$service")
+
+                            if [[ -n "$container_id" ]] &&
+                               [[ "$(docker inspect -f '{{.State.Running}}' "$container_id")" == "true" ]]; then
+                                echo "$service is running."
+                                return 0
+                            fi
+
+                            sleep 5
+                        done
+
+                        echo "$service is not running."
+                        return 1
+                    }
+
+                    wait_for_http \
+                        http://localhost:9200 \
+                        Elasticsearch
+
+                    wait_for_http \
+                        http://localhost:5601/api/status \
+                        Kibana
+
+                    wait_for_running otel-collector
+                    wait_for_running elastic-agent-gateway
+
+                    echo "Final container status:"
+                    docker compose ps
+
+                    echo "Observability deployment verified."
+                '''
+            }
+        }
+    }
+
+    post {
+        success {
+            echo 'Observability stack deployed successfully.'
+        }
+
+        failure {
+            echo 'Observability deployment failed.'
+
+            sh '''#!/bin/bash
+                cd "$OBSERVABILITY_DIR"
+
+                echo "Docker Compose status:"
+                docker compose ps || true
+
+                echo "Recent container logs:"
+                docker compose logs --tail=50 || true
+            '''
+        }
+
+        always {
+            echo 'Observability deployment pipeline finished.'
+        }
+    }
+}

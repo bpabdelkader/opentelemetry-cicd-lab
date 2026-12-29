@@ -1,0 +1,70 @@
+pipeline {
+    agent {
+        label 'ubuntu-deploy'
+    }
+
+    tools {
+        maven 'Maven3'
+    }
+
+    stages {
+        stage('Checkout') {
+            steps {
+                deleteDir()
+                checkout scm
+            }
+        }
+
+        stage('Build') {
+            steps {
+                dir('src/applications/commercelab') {
+                    sh '''
+                        set -e
+                        java -version
+                        mvn -version
+                        mvn -B clean package
+                    '''
+                }
+            }
+        }
+
+        stage('Publish Artifact') {
+            steps {
+                dir('src/applications/commercelab') {
+                    script {
+                        def artifactVersion = sh(
+                            script: 'mvn help:evaluate -Dexpression=project.version -q -DforceStdout',
+                            returnStdout: true
+                        ).trim()
+
+                        sh """
+                            set -e
+
+                            DEST="/opt/opentelemetry-cicd-lab/repository/artifacts/commercelab/${artifactVersion}"
+
+                            mkdir -p "\$DEST"
+
+                            cp target/commercelab-${artifactVersion}.jar "\$DEST/"
+
+                            cd "\$DEST"
+
+                            sha256sum commercelab-${artifactVersion}.jar \
+                                > commercelab-${artifactVersion}.jar.sha256
+                        """
+
+                        echo "Artifact published: commercelab-${artifactVersion}"
+                    }
+                }
+            }
+        }
+    }
+
+    post {
+        success {
+            echo 'BUILD SUCCESS'
+        }
+        failure {
+            echo 'BUILD FAILED'
+        }
+    }
+}
