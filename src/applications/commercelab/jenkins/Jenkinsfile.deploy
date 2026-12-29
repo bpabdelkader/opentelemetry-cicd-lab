@@ -39,7 +39,7 @@ pipeline {
 
         stage('Prepare Docker context') {
             steps {
-                sh '''
+		sh '''#!/bin/bash
                     set -euo pipefail
 
                     JAR_FILE="${APP_NAME}-${VERSION}.jar"
@@ -63,7 +63,7 @@ pipeline {
 
         stage('Build Docker image') {
             steps {
-                sh '''
+                sh '''#!/bin/bash
                     set -euo pipefail
 
                     BUILD_DIR="${DEPLOYMENT_DIR}/${VERSION}/docker-build"
@@ -75,7 +75,7 @@ pipeline {
 
         stage('Deploy') {
             steps {
-                sh '''
+                sh '''#!/bin/bash
                     set -euo pipefail
 
                     CURRENT_VERSION_FILE="${DEPLOYMENT_DIR}/current-version"
@@ -153,7 +153,7 @@ pipeline {
 
     post {
         always {
-            sh '''
+            sh '''#!/bin/bash
                 set +e
                 BUILD_DIR="${DEPLOYMENT_DIR}/${VERSION}/docker-build"
                 rm -rf "$BUILD_DIR"
