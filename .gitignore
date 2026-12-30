@@ -4,6 +4,7 @@
 # Ignore generated repository content
 /repository/artifacts/*
 /repository/deployments/*
+/repository/deployments/**/deployment-info.txt
 
 # Keep directory placeholders
 !/repository/artifacts/.gitkeep

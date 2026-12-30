@@ -1,8 +1,0 @@
-Application=commercelab
-Version=1.0.3
-PreviousVersion=NONE
-Status=SUCCESS
-Date=2026-12-29T19:15:12+01:00
-Container=c22e840884a83e00ce2ca45add9a256980ac070159182b69e5459a62943bd002
-Image=commercelab:1.0.3
-ImageID=sha256:a1c9546ce88f67f4fb2268efd78289fa0e446d362d15fd1f142cfe2a74b0d25c
