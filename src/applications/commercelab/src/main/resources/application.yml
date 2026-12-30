@@ -1,5 +1,14 @@
 server:
   port: 8082
+  tomcat:
+    accesslog:
+      enabled: true
+      directory: logs
+      prefix: http-access
+      suffix: .log
+      file-date-format: .yyyy-MM-dd
+      max-days: 7
+      pattern: 'Client: %h %l %u %t "%r" Status :%s Duration: %T ms'
 
 spring:
   application:

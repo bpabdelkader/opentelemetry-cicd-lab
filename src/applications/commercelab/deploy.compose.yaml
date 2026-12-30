@@ -33,8 +33,10 @@ services:
       OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4317
       OTEL_EXPORTER_OTLP_PROTOCOL: grpc
       OTEL_METRIC_EXPORT_INTERVAL: "15000"
+      SERVER_TOMCAT_ACCESSLOG_DIRECTORY: /var/log/commercelab
     volumes:
       - /opt/opentelemetry-cicd-lab/src/agents:/opt/opentelemetry-cicd-lab/src/agents:ro
+      - /opt/opentelemetry-cicd-lab/runtime/logs/commercelab:/var/log/commercelab
     ports:
       - "127.0.0.1:8082:8082"
     networks:
